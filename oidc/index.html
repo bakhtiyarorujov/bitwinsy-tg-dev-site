@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telegram web login test: start</title></head>
+<body style="font-family:sans-serif;max-width:36rem;margin:2rem auto;padding:0 1rem">
+<h1>Telegram web login test</h1>
+<p>Dev page. It calls YOUR local API (default <code>http://localhost:8000</code>); nothing is stored
+on a server and this page holds no secret. Then Telegram sends you to
+<code>callback.html</code> next to this page.</p>
+<p><label>API address <input id="api" size="32" value="http://localhost:8000"></label></p>
+<p><button id="go" style="font-size:1.1rem;padding:.6rem 1rem">Sign in with Telegram</button></p>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script>
+const out = document.getElementById("out");
+const api = document.getElementById("api");
+api.value = localStorage.getItem("oidc_api") || api.value;
+document.getElementById("go").onclick = async () => {
+  const base = api.value.trim().replace(/\/+$/, "");
+  localStorage.setItem("oidc_api", base);
+  out.textContent = "Calling " + base + " ...";
+  try {
+    const r = await fetch(base + "/api/v1/auth/telegram/oidc/start", { method: "POST" });
+    const body = await r.json();
+    if (!r.ok) { out.textContent = "start failed: " + ((body.detail || {}).error || r.status); return; }
+    // The binding is the secret that stays in this browser tab; it never goes in a URL.
+    sessionStorage.setItem("oidc_binding", body.binding);
+    sessionStorage.setItem("oidc_api", base);
+    location.href = body.authorizationUrl;
+  } catch (e) {
+    out.textContent = "could not reach the API at " + base + " (is it running, and is this site's " +
+      "origin in DEV_CORS_ORIGINS?)";
+  }
+};
+</script></body></html>

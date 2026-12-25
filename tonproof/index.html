@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ton_proof check</title>
+<style>
+body{font-family:sans-serif;max-width:36rem;margin:1rem auto;padding:0 1rem}
+input,textarea,button{width:100%;box-sizing:border-box;font-size:1rem;margin:.3rem 0;padding:.5rem}
+textarea{font-family:monospace;font-size:.8rem}
+#err{color:#b00020}
+</style>
+<script src="https://unpkg.com/@tonconnect/ui@6.2.1/dist/tonconnect-ui.min.js"
+        integrity="sha384-6xfuRIoLTGqjwjLnaxQ3sxo5Z2zKHcJdaVYzx2DVb3970lchGWg+spPkd0VBoVvr" crossorigin="anonymous"></script>
+</head>
+<body>
+<h1>ton_proof check</h1>
+<p>1. Paste the nonce printed by <code>scripts/real_tonproof_check.py</code>.<br>
+2. Connect Tonkeeper (testnet mode).<br>
+3. Copy the JSON block back into the script.</p>
+<input id="nonce" placeholder="nonce (64 hex)" autocomplete="off" spellcheck="false">
+<button id="arm">Use this nonce</button>
+<div id="connect"></div>
+<button id="disconnect" hidden>Disconnect (to try again)</button>
+<p id="err"></p>
+<textarea id="out" rows="14" readonly placeholder="the JSON appears here after connecting"></textarea>
+<button id="copy">Copy JSON</button>
+<script>
+// Only TON Connect's own traffic (the wallet list and the bridge) leaves this page; nothing is
+// sent to any BitWinsy server.
+const ui = new TON_CONNECT_UI.TonConnectUI({
+  manifestUrl: new URL("../tonconnect-manifest.json", location.href).href,  // works under a sub-path
+  buttonRootId: "connect",
+});
+const $ = (id) => document.getElementById(id);
+$("connect").hidden = true;
+
+$("arm").onclick = () => {
+  const nonce = $("nonce").value.trim();
+  $("err").textContent = "";
+  if (!/^[0-9a-f]{64}$/.test(nonce)) { $("err").textContent = "The nonce must be 64 hex characters."; return; }
+  ui.setConnectRequestParameters({ state: "ready", value: { tonProof: nonce } });
+  $("connect").hidden = false;
+  $("arm").textContent = "Nonce set; now connect below";
+};
+
+ui.onStatusChange((wallet) => {
+  $("disconnect").hidden = !wallet;
+  if (!wallet) { $("out").value = ""; return; }
+  const proof = wallet.connectItems && wallet.connectItems.tonProof;
+  if (!proof || !proof.proof) {
+    $("err").textContent = "The wallet connected without a ton_proof (" + JSON.stringify(proof || null) +
+      "). Set the nonce first, then connect.";
+    return;
+  }
+  $("err").textContent = "";
+  $("out").value = JSON.stringify({ account: wallet.account, tonProof: proof }, null, 2);
+});
+
+$("disconnect").onclick = () => ui.disconnect();
+$("copy").onclick = async () => {
+  const text = $("out").value;
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { $("out").select(); document.execCommand("copy"); }
+};
+</script>
+</body>
+</html>

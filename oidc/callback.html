@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telegram web login test: result</title></head>
+<body style="font-family:sans-serif;max-width:36rem;margin:2rem auto;padding:0 1rem">
+<h1>Telegram web login: result</h1>
+<pre id="out" style="white-space:pre-wrap">Working ...</pre>
+<div id="choices" hidden>
+  <h2>Unknown Telegram account</h2>
+  <div id="create" hidden>
+    <p><label><input type="checkbox" id="age"> I am 18 or older</label><br>
+    <label><input type="checkbox" id="terms"> I accept the terms</label></p>
+    <p><button id="reg">Create account</button></p>
+  </div>
+  <p>I already have an account:<br>
+    <input id="email" placeholder="e-mail" size="28"><br>
+    <input id="pw" type="password" placeholder="password" size="28"><br>
+    <button id="link">Link this Telegram to it</button></p>
+</div>
+<p><a href="./">Start again</a></p>
+<script>
+const out = document.getElementById("out");
+const q = new URLSearchParams(location.search);
+const api = sessionStorage.getItem("oidc_api") || localStorage.getItem("oidc_api") || "http://localhost:8000";
+const binding = sessionStorage.getItem("oidc_binding");
+sessionStorage.removeItem("oidc_binding");           // single use, like the state
+history.replaceState(null, "", location.pathname);   // the code and state leave the address bar
+let pending = null;
+
+const show = (lines) => { out.textContent = lines.join("\n"); };
+const call = async (path, body) => {
+  const r = await fetch(api + "/api/v1/auth/telegram/" + path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+};
+const done = (res, what) => {
+  const err = (res.body.detail || {}).error;
+  if (err) return show([what + " refused", "http " + res.status, "error code: " + err]);
+  // Never print the tokens: only that a session exists and whose it is.
+  show([what + ": " + res.body.status, "session opened (tokens received, not shown)",
+        "user id: " + (res.body.user || {}).id]);
+};
+
+(async () => {
+  if (q.get("error")) {
+    return show(["Telegram returned an error instead of a code (the login was probably declined)",
+                 "error = " + q.get("error")]);
+  }
+  if (!q.get("code") || !q.get("state")) return show(["No code or state in the address: cancelled?"]);
+  if (!binding) return show(["No binding in this browser tab: start again from the start page",
+                              "(it is kept in this tab only)"]);
+  let res;
+  try {
+    res = await call("oidc/callback", { code: q.get("code"), state: q.get("state"), binding });
+  } catch (e) {
+    return show(["could not reach the API at " + api]);
+  }
+  const err = (res.body.detail || {}).error;
+  if (err) return show(["callback refused", "http " + res.status, "error code: " + err]);
+  if (res.body.status === "signed_in") return done(res, "signed in");
+  if (res.body.status === "pending") {
+    pending = res.body.pendingToken;
+    show(["pending: Telegram account not known yet", "choices: " + res.body.choices.join(", "),
+          "expires in " + res.body.expiresIn + " s"]);
+    document.getElementById("choices").hidden = false;
+    document.getElementById("create").hidden = !res.body.choices.includes("create_account");
+    return;
+  }
+  show(["unexpected answer", JSON.stringify(Object.keys(res.body))]);
+})();
+
+document.getElementById("reg").onclick = async () => {
+  done(await call("register", { pendingToken: pending,
+    ageConfirmed: document.getElementById("age").checked,
+    termsAccepted: document.getElementById("terms").checked }), "account");
+};
+document.getElementById("link").onclick = async () => {
+  done(await call("link-existing", { pendingToken: pending,
+    email: document.getElementById("email").value.trim(), password: document.getElementById("pw").value }),
+    "linked");
+};
+</script></body></html>
